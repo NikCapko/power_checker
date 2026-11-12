@@ -13,7 +13,7 @@ import androidx.annotation.RequiresApi
 
 class Beeper(context: Context) {
     private val main = Handler(Looper.getMainLooper())
-    private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+    private val tone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
     private val vibrator: Vibrator? =
         if (Build.VERSION.SDK_INT >= 31)
             context.getSystemService(VibratorManager::class.java)?.defaultVibrator

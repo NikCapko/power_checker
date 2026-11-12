@@ -2,8 +2,8 @@ package com.nikcapko.powerchecker
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -42,6 +41,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,7 +69,6 @@ class MainActivity : ComponentActivity() {
     private val vm: LedViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // экран не гаснет
         setContent { RedLedTheme { LedRoute(vm) } }
     }
 }
@@ -85,28 +85,31 @@ private fun RedLedTheme(content: @Composable () -> Unit) {
     )
 }
 
+// LedRoute: камера + уведомления (Android 13+)
 @Composable
 private fun LedRoute(vm: LedViewModel) {
     val ctx = LocalContext.current
-    var granted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
-                    PackageManager.PERMISSION_GRANTED
-        )
-    }
-    val launcher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            granted = it
-        }
-    LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+    fun cameraOk() = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
 
-    if (granted) LedScreen(vm)
-    else Box(Modifier.fillMaxSize(), Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("📷 Нужно разрешение на камеру")
-            Spacer(Modifier.height(12.dp))
-            Button({ launcher.launch(Manifest.permission.CAMERA) }) { Text("Разрешить") }
+    var granted by remember { mutableStateOf(cameraOk()) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted = cameraOk() }
+
+    LaunchedEffect(Unit) {
+        val need = buildList {
+            if (!cameraOk()) add(Manifest.permission.CAMERA)
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) add(Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (need.isNotEmpty()) launcher.launch(need.toTypedArray())
+    }
+
+    if (granted) LedScreen(vm) else Box(Modifier.fillMaxSize(), Alignment.Center) {
+        Button({ launcher.launch(arrayOf(Manifest.permission.CAMERA)) }) { Text("📷 Разрешить камеру") }
     }
 }
 
@@ -116,6 +119,13 @@ private fun LedScreen(vm: LedViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val s = ui.settings
     val holder = remember { CameraHolder() }
+
+    // опциональный «не гасить экран»
+    val view = LocalView.current
+    DisposableEffect(s.keepScreenOn) {
+        view.keepScreenOn = s.keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -143,7 +153,7 @@ private fun LedScreen(vm: LedViewModel) {
                     .fillMaxWidth()
                     .onSizeChanged { vm.setViewSize(it.width, it.height) }
             ) {
-                CameraPreview(vm.analyzer, holder, Modifier.fillMaxSize())
+                CameraPreview(holder, Modifier.fillMaxSize())
 
                 RoiOverlay(
                     roi = s.roi,
@@ -211,7 +221,11 @@ private fun RoiOverlay(
 }
 
 @Composable
-private fun Controls(vm: LedViewModel, ui: UiState, modifier: Modifier) {
+private fun Controls(
+    vm: LedViewModel,
+    ui: UiState,
+    modifier: Modifier
+) {
     val s = ui.settings
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -267,5 +281,26 @@ private fun Controls(vm: LedViewModel, ui: UiState, modifier: Modifier) {
                 style = MaterialTheme.typography.bodySmall
             )
         }
+
+        // В Controls — новые элементы управления
+        val ctx = LocalContext.current
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (ui.serviceRunning) {
+                Button({ LedService.stop(ctx) }) { Text("⏹ Стоп") }
+            } else {
+                // старт строго из видимой Activity — иначе камера будет заблокирована
+                Button({ LedService.start(ctx) }) { Text("▶️ Слежение (фон)") }
+            }
+            OutlinedButton({ requestBatteryExemption(ctx) }) { Text("🔋") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(s.keepScreenOn, { vm.toggleKeepScreenOn() }); Text("☀️ не гасить экран")
+        }
+        Text(
+            if (ui.serviceRunning) "🌙 Работает и с погашенным экраном"
+            else "Сервис остановлен — детекции нет",
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }

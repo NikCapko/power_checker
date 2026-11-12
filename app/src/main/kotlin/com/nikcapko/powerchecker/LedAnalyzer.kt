@@ -23,17 +23,24 @@ data class Settings(
     val monitoring: Boolean = true,
     val calibOff: Float? = null,
     val calibOn: Float? = null,
+    val keepScreenOn: Boolean = false,
 )
 
 data class Frame(val score: Float, val meanLuma: Float, val samples: Int, val roiValid: Boolean)
 
 class LedAnalyzer(
     private val settings: () -> Settings,
+    private val minIntervalMs: () -> Long = { 0L },
     private val onFrame: (Frame) -> Unit
 ) : ImageAnalysis.Analyzer {
 
+    private var lastTs = 0L
+
     override fun analyze(image: ImageProxy) {
         try {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastTs < minIntervalMs()) return   // кадр просто пропускаем
+            lastTs = now
             val s = settings()
             val roi = s.roi
             val plane = image.planes.firstOrNull()
