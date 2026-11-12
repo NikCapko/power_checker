@@ -64,9 +64,13 @@ object MonitorEngine {
     fun toggleMonitoring() {
         update { it.copy(monitoring = !it.monitoring) }; resetState()
     }
-
+    fun setOnDuration(ms: Int) = update { it.copy(onDurationMs = ms.coerceIn(300, 10_000)) }
+    fun stopSound() { beeper?.stop() }
     fun toggleKeepScreenOn() = update { it.copy(keepScreenOn = !it.keepScreenOn) }
-    fun testBeep() = beeper?.signal(ledOn = true, sound = true, vibrate = false)
+    fun testBeep() = beeper?.signal(
+        ledOn = true, sound = true, vibrate = false,
+        onDurationMs = settings.value.onDurationMs
+    )
     fun resetCalibration() = update { it.copy(calibOff = null, calibOn = null) }
 
     fun calibrate(on: Boolean) {
@@ -138,7 +142,7 @@ object MonitorEngine {
             )
         }
         if (event != null) {
-            beeper?.signal(event, s.sound, s.vibrate)   // звук и при погашенном экране
+            beeper?.signal(event, s.sound, s.vibrate, s.onDurationMs)   // ← 4-й аргумент
             _events.tryEmit(LedEvent(now, event, smoothed))
         }
     }

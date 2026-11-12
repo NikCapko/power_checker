@@ -24,6 +24,7 @@ data class Settings(
     val calibOff: Float? = null,
     val calibOn: Float? = null,
     val keepScreenOn: Boolean = false,
+    val onDurationMs: Int = 5000,
 )
 
 data class Frame(val score: Float, val meanLuma: Float, val samples: Int, val roiValid: Boolean)

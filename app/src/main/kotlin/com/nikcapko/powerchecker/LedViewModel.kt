@@ -36,4 +36,6 @@ class LedViewModel(app: Application) : AndroidViewModel(app) {
     fun calibrate(on: Boolean) = e.calibrate(on)
     fun resetCalibration() = e.resetCalibration()
     fun testBeep() = e.testBeep()
+    fun setOnDuration(ms: Int) = e.setOnDuration(ms)
+    fun stopSound() = e.stopSound()
 }

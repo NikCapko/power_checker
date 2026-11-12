@@ -156,7 +156,8 @@ private fun LedScreen(vm: LedViewModel) {
                 CameraPreview(active = ui.serviceRunning, modifier = Modifier.fillMaxSize())
 
                 RoiOverlay(
-                    roi = s.roi, ledOn = ui.ledOn,
+                    roi = s.roi,
+                    ledOn = ui.ledOn,
                     onTap = { x, y -> vm.setRoi(x, y); CameraHub.focusNormalized(x, y) },
                     onDrag = { x, y -> vm.setRoi(x, y) }
                 )
@@ -317,5 +318,18 @@ private fun Controls(
         diag.lastError?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodySmall) }
         OutlinedButton({ LedService.start(ctx) }) { Text("🔄 Перепривязать") } // ACTION_REBIND можно добавить по аналогии
+
+        Text("Длительность сигнала «ВКЛ»: ${"%.1f".format(s.onDurationMs / 1000f)} с")
+        Slider(
+            value = s.onDurationMs.toFloat(),
+            onValueChange = { vm.setOnDuration(it.roundToInt()) },
+            valueRange = 300f..10_000f,
+            steps = 31
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ vm.testBeep() }) { Text("🔔 Тест ВКЛ") }
+            OutlinedButton({ vm.stopSound() }) { Text("🔇 Стоп") }
+        }
     }
 }
