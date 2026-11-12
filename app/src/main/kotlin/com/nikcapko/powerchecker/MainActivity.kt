@@ -153,14 +153,20 @@ private fun LedScreen(vm: LedViewModel) {
                     .fillMaxWidth()
                     .onSizeChanged { vm.setViewSize(it.width, it.height) }
             ) {
-                CameraPreview(holder, Modifier.fillMaxSize())
+                CameraPreview(active = ui.serviceRunning, modifier = Modifier.fillMaxSize())
 
                 RoiOverlay(
-                    roi = s.roi,
-                    ledOn = ui.ledOn,
-                    onTap = { x, y -> vm.setRoi(x, y); holder.focusNormalized(x, y) },
+                    roi = s.roi, ledOn = ui.ledOn,
+                    onTap = { x, y -> vm.setRoi(x, y); CameraHub.focusNormalized(x, y) },
                     onDrag = { x, y -> vm.setRoi(x, y) }
                 )
+
+                if (!ui.serviceRunning) {
+                    Text("Сервис остановлен — нажми «▶️ Слежение»",
+                        Modifier.align(Alignment.Center)
+                            .background(Color.Black.copy(0.6f), RoundedCornerShape(8.dp)).padding(10.dp),
+                        color = Color.White)
+                }
 
                 if (s.roi == null) {
                     Text(
@@ -176,8 +182,9 @@ private fun LedScreen(vm: LedViewModel) {
             }
 
             Controls(
-                vm, ui,
-                Modifier
+                vm = vm,
+                ui = ui,
+                modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState())
@@ -302,5 +309,13 @@ private fun Controls(
             else "Сервис остановлен — детекции нет",
             style = MaterialTheme.typography.bodySmall
         )
+
+        // Controls — строка диагностики (сразу видно, какая из трёх причин)
+        val diag by Diagnostics.state.collectAsStateWithLifecycle()
+        Text("кадров ${diag.frames} • skip ${diag.skipped} • rebind ${diag.rebinds} • ${diag.cameraState}",
+            style = MaterialTheme.typography.bodySmall)
+        diag.lastError?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall) }
+        OutlinedButton({ LedService.start(ctx) }) { Text("🔄 Перепривязать") } // ACTION_REBIND можно добавить по аналогии
     }
 }

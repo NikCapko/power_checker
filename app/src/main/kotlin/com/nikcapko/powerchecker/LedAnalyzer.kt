@@ -38,8 +38,11 @@ class LedAnalyzer(
 
     override fun analyze(image: ImageProxy) {
         try {
+            Diagnostics.frame()                       // отметка ДО всех return
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastTs < minIntervalMs()) return   // кадр просто пропускаем
+            if (now - lastTs < minIntervalMs()) {
+                Diagnostics.skip(); return
+            }
             lastTs = now
             val s = settings()
             val roi = s.roi
@@ -138,6 +141,9 @@ class LedAnalyzer(
             }
             val score = (red + 0.5f * hot) / total
             onFrame(Frame(score, lumaSum / total, total, true))
+        } catch (t: Throwable) {
+            // без этого одно исключение = конец доставки кадров
+            Diagnostics.error("LedAnalyzer", t)
         } finally {
             image.close()   // обязательно, иначе поток встанет
         }
