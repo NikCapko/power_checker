@@ -56,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -113,12 +114,49 @@ private fun LedRoute(vm: LedViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private class LedActions(
+    val setViewSize: (Int, Int) -> Unit = { _, _ -> },
+    val setRoi: (Float, Float) -> Unit = { _, _ -> },
+    val setRadius: (Float) -> Unit = {},
+    val setThreshold: (Float) -> Unit = {},
+    val toggleSound: () -> Unit = {},
+    val toggleVibrate: () -> Unit = {},
+    val toggleMonitoring: () -> Unit = {},
+    val toggleKeepScreenOn: () -> Unit = {},
+    val calibrate: (Boolean) -> Unit = {},
+    val resetCalibration: () -> Unit = {},
+    val testBeep: () -> Unit = {},
+    val setOnDuration: (Int) -> Unit = {},
+    val stopSound: () -> Unit = {},
+)
+
 @Composable
 private fun LedScreen(vm: LedViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val actions = remember(vm) {
+        LedActions(
+            setViewSize = vm::setViewSize,
+            setRoi = vm::setRoi,
+            setRadius = vm::setRadius,
+            setThreshold = vm::setThreshold,
+            toggleSound = vm::toggleSound,
+            toggleVibrate = vm::toggleVibrate,
+            toggleMonitoring = vm::toggleMonitoring,
+            toggleKeepScreenOn = vm::toggleKeepScreenOn,
+            calibrate = vm::calibrate,
+            resetCalibration = vm::resetCalibration,
+            testBeep = vm::testBeep,
+            setOnDuration = vm::setOnDuration,
+            stopSound = vm::stopSound
+        )
+    }
+    LedScreen(ui = ui, actions = actions)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LedScreen(ui: UiState, actions: LedActions) {
     val s = ui.settings
-    val holder = remember { CameraHolder() }
 
     // опциональный «не гасить экран»
     val view = LocalView.current
@@ -133,7 +171,9 @@ private fun LedScreen(vm: LedViewModel) {
             actions = {
                 Text(
                     when (ui.ledOn) {
-                        true -> "🔴 ВКЛ"; false -> "⚫ ВЫКЛ"; null -> "❔ —"
+                        true -> "🔴 ВКЛ"
+                        false -> "⚫ ВЫКЛ"
+                        null -> "❔ —"
                     },
                     modifier = Modifier.padding(end = 16.dp),
                     style = MaterialTheme.typography.titleMedium
@@ -151,22 +191,29 @@ private fun LedScreen(vm: LedViewModel) {
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { vm.setViewSize(it.width, it.height) }
+                    .onSizeChanged { actions.setViewSize(it.width, it.height) }
             ) {
                 CameraPreview(active = ui.serviceRunning, modifier = Modifier.fillMaxSize())
 
                 RoiOverlay(
                     roi = s.roi,
                     ledOn = ui.ledOn,
-                    onTap = { x, y -> vm.setRoi(x, y); CameraHub.focusNormalized(x, y) },
-                    onDrag = { x, y -> vm.setRoi(x, y) }
+                    onTap = { x, y ->
+                        actions.setRoi(x, y)
+                        CameraHub.focusNormalized(x, y)
+                    },
+                    onDrag = { x, y -> actions.setRoi(x, y) }
                 )
 
                 if (!ui.serviceRunning) {
-                    Text("Сервис остановлен — нажми «▶️ Слежение»",
-                        Modifier.align(Alignment.Center)
-                            .background(Color.Black.copy(0.6f), RoundedCornerShape(8.dp)).padding(10.dp),
-                        color = Color.White)
+                    Text(
+                        "Сервис остановлен — нажми «▶️ Слежение»",
+                        Modifier
+                            .align(Alignment.Center)
+                            .background(Color.Black.copy(0.6f), RoundedCornerShape(8.dp))
+                            .padding(10.dp),
+                        color = Color.White
+                    )
                 }
 
                 if (s.roi == null) {
@@ -182,15 +229,25 @@ private fun LedScreen(vm: LedViewModel) {
                 }
             }
 
-            Controls(
-                vm = vm,
-                ui = ui,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp)
-            )
+            if (!ui.serviceRunning) {
+                Controls(
+                    ui = ui,
+                    actions = actions,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp)
+                )
+            } else {
+                RunningBar(
+                    ui = ui,
+                    actions = actions,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }
@@ -203,7 +260,9 @@ private fun RoiOverlay(
     onDrag: (Float, Float) -> Unit
 ) {
     val color = when (ledOn) {
-        true -> Color(0xFF4CAF50); false -> Color(0xFFBDBDBD); null -> Color(0xFFFFC107)
+        true -> Color(0xFF4CAF50)
+        false -> Color(0xFFBDBDBD)
+        null -> Color(0xFFFFC107)
     }
     Canvas(
         Modifier
@@ -229,9 +288,70 @@ private fun RoiOverlay(
 }
 
 @Composable
-private fun Controls(
-    vm: LedViewModel,
+private fun RunningBar(
     ui: UiState,
+    actions: LedActions,
+    modifier: Modifier = Modifier
+) {
+    val s = ui.settings
+    val ctx = LocalContext.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Сигнал ${(ui.score * 100).roundToInt()}% • порог ${(s.threshold * 100).roundToInt()}%",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            Button({ LedService.stop(ctx) }) { Text("⏹ Стоп") }
+        }
+        LinearProgressIndicator(
+            progress = { ui.score.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun RunningBar(
+    ui: UiState,
+    actions: LedActions,
+    modifier: Modifier = Modifier
+) {
+    val s = ui.settings
+    val ctx = LocalContext.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Сигнал ${(ui.score * 100).roundToInt()}% • порог ${(s.threshold * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "🌙 Слежение активно • смен: ${ui.changes}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Button({ LedService.stop(ctx) }) { Text("⏹ Стоп") }
+        }
+        LinearProgressIndicator(
+            progress = { ui.score.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun Controls(
+    ui: UiState,
+    actions: LedActions,
     modifier: Modifier
 ) {
     val s = ui.settings
@@ -247,29 +367,31 @@ private fun Controls(
         )
 
         Text("Порог срабатывания", style = MaterialTheme.typography.bodySmall)
-        Slider(value = s.threshold, onValueChange = vm::setThreshold, valueRange = 0.02f..0.6f)
+        Slider(value = s.threshold, onValueChange = actions.setThreshold, valueRange = 0.02f..0.6f)
 
         Text("Размер зоны", style = MaterialTheme.typography.bodySmall)
         Slider(
             value = s.roi?.r ?: 0.06f,
-            onValueChange = vm::setRadius,
+            onValueChange = actions.setRadius,
             valueRange = 0.02f..0.25f
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(s.sound, { vm.toggleSound() }); Text("🔊 звук")
+            Switch(s.sound, { actions.toggleSound() })
+            Text("🔊 звук")
             Spacer(Modifier.width(16.dp))
-            Switch(s.vibrate, { vm.toggleVibrate() }); Text("📳 вибро")
+            Switch(s.vibrate, { actions.toggleVibrate() })
+            Text("📳 вибро")
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(s.monitoring, { vm.toggleMonitoring() })
+            Switch(s.monitoring, { actions.toggleMonitoring() })
             Text(if (s.monitoring) "👁 слежу" else "⏸ пауза")
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ vm.calibrate(false) }) { Text("Калибр. ⚫") }
-            OutlinedButton({ vm.calibrate(true) }) { Text("Калибр. 🔴") }
-            Button({ vm.testBeep() }) { Text("🔔") }
+            OutlinedButton({ actions.calibrate(false) }) { Text("Калибр. ⚫") }
+            OutlinedButton({ actions.calibrate(true) }) { Text("Калибр. 🔴") }
+            Button({ actions.testBeep() }) { Text("🔔") }
         }
         if (s.calibOff != null || s.calibOn != null) {
             Text(
@@ -277,7 +399,7 @@ private fun Controls(
                         "on=${s.calibOn?.let { (it * 100).roundToInt() }}%",
                 style = MaterialTheme.typography.bodySmall
             )
-            TextButton({ vm.resetCalibration() }) { Text("Сбросить калибровку") }
+            TextButton({ actions.resetCalibration() }) { Text("Сбросить калибровку") }
         }
 
         Text("Смен состояния: ${ui.changes}", style = MaterialTheme.typography.titleSmall)
@@ -303,7 +425,8 @@ private fun Controls(
             OutlinedButton({ requestBatteryExemption(ctx) }) { Text("🔋") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(s.keepScreenOn, { vm.toggleKeepScreenOn() }); Text("☀️ не гасить экран")
+            Switch(s.keepScreenOn, { actions.toggleKeepScreenOn() })
+            Text("☀️ не гасить экран")
         }
         Text(
             if (ui.serviceRunning) "🌙 Работает и с погашенным экраном"
@@ -313,23 +436,65 @@ private fun Controls(
 
         // Controls — строка диагностики (сразу видно, какая из трёх причин)
         val diag by Diagnostics.state.collectAsStateWithLifecycle()
-        Text("кадров ${diag.frames} • skip ${diag.skipped} • rebind ${diag.rebinds} • ${diag.cameraState}",
-            style = MaterialTheme.typography.bodySmall)
-        diag.lastError?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall) }
-        OutlinedButton({ LedService.start(ctx) }) { Text("🔄 Перепривязать") } // ACTION_REBIND можно добавить по аналогии
+        Text(
+            "кадров ${diag.frames} • skip ${diag.skipped} • rebind ${diag.rebinds} • ${diag.cameraState}",
+            style = MaterialTheme.typography.bodySmall
+        )
+        diag.lastError?.let {
+            Text(
+                "⚠ $it", color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        OutlinedButton({
+            ContextCompat.startForegroundService(
+                ctx,
+                android.content.Intent(ctx, LedService::class.java).setAction(LedService.ACTION_REBIND)
+            )
+        }) { Text("🔄 Перепривязать") }
 
         Text("Длительность сигнала «ВКЛ»: ${"%.1f".format(s.onDurationMs / 1000f)} с")
         Slider(
             value = s.onDurationMs.toFloat(),
-            onValueChange = { vm.setOnDuration(it.roundToInt()) },
+            onValueChange = { actions.setOnDuration(it.roundToInt()) },
             valueRange = 300f..10_000f,
             steps = 31
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ vm.testBeep() }) { Text("🔔 Тест ВКЛ") }
-            OutlinedButton({ vm.stopSound() }) { Text("🔇 Стоп") }
+            Button({ actions.testBeep() }) { Text("🔔 Тест ВКЛ") }
+            OutlinedButton({ actions.stopSound() }) { Text("🔇 Стоп") }
         }
+    }
+}
+
+@Preview(showSystemUi = true)
+@Composable
+private fun LedScreenPreview() {
+    val now = 1_796_811_630_000L
+    RedLedTheme {
+        LedScreen(
+            ui = UiState(
+                settings = Settings(
+                    roi = Roi(0.5f, 0.5f, 0.08f),
+                    threshold = 0.24f,
+                    vibrate = false,
+                    calibOff = 0.04f,
+                    calibOn = 0.38f,
+                    keepScreenOn = true,
+                    onDurationMs = 3000
+                ),
+                score = 0.42f,
+                meanLuma = 96f,
+                ledOn = true,
+                changes = 3,
+                log = listOf(
+                    LogItem(time = now, on = true, score = 0.44f),
+                    LogItem(time = now - 65_000L, on = false, score = 0.05f),
+                    LogItem(time = now - 68_000L, on = true, score = 0.41f)
+                )
+            ),
+            actions = LedActions()
+        )
     }
 }

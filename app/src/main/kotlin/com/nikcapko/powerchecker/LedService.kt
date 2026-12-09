@@ -1,26 +1,45 @@
 package com.nikcapko.powerchecker
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.os.*
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.util.Size
-import com.nikcapko.powerchecker.R
-import androidx.camera.core.*
-import androidx.camera.core.resolutionselector.*
+import androidx.annotation.RequiresApi
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Observer
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -63,7 +82,8 @@ class LedService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            shutdown(); return START_NOT_STICKY
+            shutdown()
+            return START_NOT_STICKY
         }
         if (started) {
             if (intent?.action == ACTION_REBIND) rebind("manual")
@@ -77,7 +97,10 @@ class LedService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             )
         } catch (e: Exception) {
-            Diagnostics.error("FGS", e); started = false; stopSelf(); return START_NOT_STICKY
+            Diagnostics.error("FGS", e)
+            started = false
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         acquireWakeLock()
@@ -99,7 +122,8 @@ class LedService : Service() {
                 provider = future.get()
                 bindCamera("start")
             } catch (e: Exception) {
-                Diagnostics.error("provider", e); shutdown()
+                Diagnostics.error("provider", e)
+                shutdown()
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -109,7 +133,8 @@ class LedService : Service() {
         try {
             val old = listOfNotNull(preview, analysis).toTypedArray()
             if (old.isNotEmpty()) p.unbind(*old)     // НИКОГДА unbindAll()
-            preview = null; analysis = null
+            preview = null
+            analysis = null
             CameraHub.onUnbound()
 
             val selector = ResolutionSelector.Builder()
@@ -129,7 +154,8 @@ class LedService : Service() {
                 .build()
                 .also { it.setAnalyzer(analysisExecutor, MonitorEngine.analyzer) }
 
-            preview = pr; analysis = ia
+            preview = pr
+            analysis = ia
             val cam = p.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, pr, ia)
             CameraHub.onBound(pr, cam)               // вернёт surface, если Activity видна
             observeCameraState(cam)
@@ -156,7 +182,8 @@ class LedService : Service() {
             Diagnostics.cameraState(s)
         }
         cam.cameraInfo.cameraState.observe(lifecycleOwner, obs)
-        observedCamera = cam; stateObserver = obs
+        observedCamera = cam
+        stateObserver = obs
     }
 
     /** Самолечение: кадры пропали — перепривязываем сессию. */
@@ -186,7 +213,8 @@ class LedService : Service() {
     private fun acquireWakeLock() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RedLed::monitor").apply {
-                setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L)
+                setReferenceCounted(false)
+                acquire(12 * 60 * 60 * 1000L)
             }
     }
 
@@ -215,14 +243,22 @@ class LedService : Service() {
     }
 
     // ---------------- уведомления ----------------
+    @RequiresApi(Build.VERSION_CODES.O)
     private fun createChannels() {
         val mgr = getSystemService(NotificationManager::class.java)
         mgr.createNotificationChannel(
             NotificationChannel(CH_MONITOR, "Слежение", NotificationManager.IMPORTANCE_LOW)
-                .apply { setShowBadge(false); setSound(null, null); enableVibration(false) })
+                .apply {
+                    setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
+                })
         mgr.createNotificationChannel(
             NotificationChannel(CH_ALERTS, "Смена состояния", NotificationManager.IMPORTANCE_HIGH)
-                .apply { setSound(null, null); enableVibration(false) })
+                .apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                })
     }
 
     private fun statusText(): String {
@@ -230,7 +266,9 @@ class LedService : Service() {
         val s = MonitorEngine.settings.value
         val idle = SystemClock.elapsedRealtime() - Diagnostics.lastFrameAt
         val state = when (st.ledOn) {
-            true -> "🔴 ВКЛ"; false -> "⚫ ВЫКЛ"; null -> "❔…"
+            true -> "🔴 ВКЛ"
+            false -> "⚫ ВЫКЛ"
+            null -> "❔…"
         }
         return when {
             !s.monitoring -> "⏸ Пауза • смен: ${st.changes}"
@@ -245,6 +283,7 @@ class LedService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )!!
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private fun stopIntent() = PendingIntent.getForegroundService(
         this, 1, Intent(this, LedService::class.java).setAction(ACTION_STOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -293,7 +332,8 @@ class LedService : Service() {
     // ---------------- остановка ----------------
     private fun shutdown() {
         if (!started) {
-            stopSelf(); return
+            stopSelf()
+            return
         }
         started = false
         scope.cancel()
@@ -303,14 +343,17 @@ class LedService : Service() {
             if (cases.isNotEmpty()) provider?.unbind(*cases)
         }
         CameraHub.onUnbound()
-        preview = null; analysis = null
+        preview = null
+        analysis = null
         stateObserver?.let { observedCamera?.cameraInfo?.cameraState?.removeObserver(it) }
-        stateObserver = null; observedCamera = null
+        stateObserver = null
+        observedCamera = null
         lifecycleOwner.stop()
         analysisExecutor.shutdown()
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenReceiver = null
-        wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
         MonitorEngine.markRunning(false)
         MonitorEngine.resetState()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -318,6 +361,7 @@ class LedService : Service() {
     }
 
     override fun onDestroy() {
-        shutdown(); super.onDestroy()
+        shutdown()
+        super.onDestroy()
     }
 }

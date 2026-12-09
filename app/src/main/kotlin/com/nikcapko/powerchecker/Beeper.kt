@@ -125,7 +125,8 @@ class Beeper(private val context: Context) {
                     val s = (sin(phase) * env * 0.8 * Short.MAX_VALUE).toInt().toShort()
                     buf[k] = (s.toInt() and 0xFF).toByte()
                     buf[k + 1] = ((s.toInt() shr 8) and 0xFF).toByte()
-                    k += 2; i++
+                    k += 2
+                    i++
                 }
                 fos.write(buf, 0, k)
                 written += k

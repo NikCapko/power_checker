@@ -15,23 +15,24 @@ object CameraHub {
         this.preview = preview
         this.camera = camera
         // если Activity уже ждёт с surface — сразу подключаем
-        previewView?.let { preview.setSurfaceProvider(it.surfaceProvider) }
+        previewView?.let { preview.surfaceProvider = it.surfaceProvider }
     }
 
     fun onUnbound() {
-        preview = null; camera = null
+        preview = null
+        camera = null
     }
 
     /** Activity видна: отдаём surface. Use case остаётся привязанным! */
     fun attach(pv: PreviewView) {
         previewView = pv
-        preview?.setSurfaceProvider(pv.surfaceProvider)
+        preview?.surfaceProvider = pv.surfaceProvider
     }
 
     /** Экран погас / Activity ушла: снимаем surface, анализ продолжается. */
     fun detach() {
         previewView = null
-        preview?.setSurfaceProvider(null)
+        preview?.surfaceProvider = null
     }
 
     fun focusNormalized(nx: Float, ny: Float) {

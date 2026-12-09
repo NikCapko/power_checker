@@ -10,18 +10,20 @@ import android.provider.Settings
 fun requestBatteryExemption(ctx: Context) {
     val pm = ctx.getSystemService(PowerManager::class.java)
     if (pm.isIgnoringBatteryOptimizations(ctx.packageName)) return
-    runCatching {
-        ctx.startActivity(
-            Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:${ctx.packageName}")
+    kotlin
+        .runCatching {
+            ctx.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${ctx.packageName}")
+                )
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }.onFailure {
-        ctx.startActivity(
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
+        }
+        .onFailure {
+            ctx.startActivity(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
 }
