@@ -28,6 +28,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
@@ -186,7 +187,6 @@ private fun LedScreen(ui: UiState, actions: LedActions) {
 
             BottomBar(
                 ui = ui,
-                actions = actions,
                 onOpenSettings = { showSettings = true }
             )
         }
@@ -244,41 +244,45 @@ private fun CameraPane(
 @Composable
 private fun BottomBar(
     ui: UiState,
-    actions: LedActions,
     onOpenSettings: () -> Unit
 ) {
     val ctx = LocalContext.current
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
+        shadowElevation = 8.dp
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Сигнал ${(ui.score * 100).roundToInt()}%",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                if (ui.serviceRunning) "🌙 слежу" else "детекции нет",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        LinearProgressIndicator(
-            progress = { ui.score.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    if (ui.serviceRunning) LedService.stop(ctx) else LedService.start(ctx)
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(if (ui.serviceRunning) "⏹ Остановить" else "▶️ Слежение")
+        Column(
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Сигнал ${(ui.score * 100).roundToInt()}%",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = if (ui.serviceRunning) "🌙 слежу" else "детекции нет",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
-            OutlinedButton(onClick = onOpenSettings) { Text("⚙️ Настройки") }
+            LinearProgressIndicator(
+                progress = { ui.score.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (ui.serviceRunning) LedService.stop(ctx) else LedService.start(ctx)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(text = if (ui.serviceRunning) "⏹ Остановить" else "▶️ Слежение")
+                }
+                OutlinedButton(onClick = onOpenSettings) { Text(text = "⚙️ Настройки") }
+            }
         }
     }
 }
