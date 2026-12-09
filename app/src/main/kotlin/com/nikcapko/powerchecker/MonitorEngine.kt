@@ -40,8 +40,15 @@ object MonitorEngine {
     var frameIntervalMs = 80L
 
     private var beeper: Beeper? = null
+    private var settingsLoaded = false
+
     fun attach(context: Context) {
         if (beeper == null) beeper = Beeper(context.applicationContext)
+        SettingsStore.init(context)
+        if (!settingsLoaded) {
+            settings.value = SettingsStore.load()
+            settingsLoaded = true
+        }
     }
 
     val analyzer = LedAnalyzer({ settings.value }, { frameIntervalMs }, ::onFrame)
@@ -52,7 +59,11 @@ object MonitorEngine {
     private var streak = 0
 
     // --- API настроек для UI ---
-    fun setViewSize(w: Int, h: Int) = update { it.copy(viewWidth = w, viewHeight = h) }
+    fun setViewSize(w: Int, h: Int) {
+        // транзитные поля: не сохраняем в prefs
+        settings.update { it.copy(viewWidth = w, viewHeight = h) }
+    }
+
     fun setRoi(cx: Float, cy: Float) = update {
         it.copy(roi = Roi(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f), it.roi?.r ?: 0.06f))
     }
@@ -82,6 +93,7 @@ object MonitorEngine {
                 if (off != null && onV != null && onV > off) off + 0.6f * (onV - off) else s.threshold
             s.copy(calibOff = off, calibOn = onV, threshold = thr)
         }
+        SettingsStore.save(settings.value)
     }
 
     fun resetState() {
@@ -89,7 +101,10 @@ object MonitorEngine {
         state.update { it.copy(ledOn = null, score = 0f) }
     }
 
-    private inline fun update(crossinline f: (Settings) -> Settings) = settings.update { f(it) }
+    private fun update(f: (Settings) -> Settings) {
+        settings.update(f)
+        SettingsStore.save(settings.value)
+    }
 
     // --- машина состояний (вызывается из потока анализатора) ---
     private fun onFrame(f: Frame) {

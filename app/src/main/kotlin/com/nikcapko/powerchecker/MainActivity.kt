@@ -18,25 +18,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -60,9 +52,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -114,7 +103,7 @@ private fun LedRoute(vm: LedViewModel) {
     }
 }
 
-private class LedActions(
+internal class LedActions(
     val setViewSize: (Int, Int) -> Unit = { _, _ -> },
     val setRoi: (Float, Float) -> Unit = { _, _ -> },
     val setRadius: (Float) -> Unit = {},
@@ -157,6 +146,7 @@ private fun LedScreen(vm: LedViewModel) {
 @Composable
 private fun LedScreen(ui: UiState, actions: LedActions) {
     val s = ui.settings
+    var showSettings by remember { mutableStateOf(false) }
 
     // опциональный «не гасить экран»
     val view = LocalView.current
@@ -186,68 +176,109 @@ private fun LedScreen(ui: UiState, actions: LedActions) {
                 .fillMaxSize()
                 .padding(padding)
         ) {
-
-            Box(
-                Modifier
+            CameraPane(
+                ui = ui,
+                actions = actions,
+                modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { actions.setViewSize(it.width, it.height) }
+            )
+
+            BottomBar(
+                ui = ui,
+                actions = actions,
+                onOpenSettings = { showSettings = true }
+            )
+        }
+    }
+
+    if (showSettings) {
+        SettingsSheet(
+            ui = ui,
+            actions = actions,
+            onDismiss = { showSettings = false }
+        )
+    }
+}
+
+@Composable
+private fun CameraPane(
+    ui: UiState,
+    actions: LedActions,
+    modifier: Modifier
+) {
+    val s = ui.settings
+    Box(
+        modifier
+            .onSizeChanged { actions.setViewSize(it.width, it.height) }
+    ) {
+        CameraPreview(
+            active = ui.serviceRunning,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        RoiOverlay(
+            roi = s.roi,
+            ledOn = ui.ledOn,
+            onTap = { x, y ->
+                actions.setRoi(x, y)
+                CameraHub.focusNormalized(x, y)
+            },
+            onDrag = { x, y -> actions.setRoi(x, y) }
+        )
+
+        if (s.roi == null) {
+            Text(
+                "Тапни по индикатору — выберем зону наблюдения",
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(12.dp)
+                    .background(Color.Black.copy(0.55f), RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+                color = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(
+    ui: UiState,
+    actions: LedActions,
+    onOpenSettings: () -> Unit
+) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Сигнал ${(ui.score * 100).roundToInt()}%",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                if (ui.serviceRunning) "🌙 слежу" else "детекции нет",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        LinearProgressIndicator(
+            progress = { ui.score.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    if (ui.serviceRunning) LedService.stop(ctx) else LedService.start(ctx)
+                },
+                modifier = Modifier.weight(1f)
             ) {
-                CameraPreview(active = ui.serviceRunning, modifier = Modifier.fillMaxSize())
-
-                RoiOverlay(
-                    roi = s.roi,
-                    ledOn = ui.ledOn,
-                    onTap = { x, y ->
-                        actions.setRoi(x, y)
-                        CameraHub.focusNormalized(x, y)
-                    },
-                    onDrag = { x, y -> actions.setRoi(x, y) }
-                )
-
-                if (!ui.serviceRunning) {
-                    Text(
-                        "Сервис остановлен — нажми «▶️ Слежение»",
-                        Modifier
-                            .align(Alignment.Center)
-                            .background(Color.Black.copy(0.6f), RoundedCornerShape(8.dp))
-                            .padding(10.dp),
-                        color = Color.White
-                    )
-                }
-
-                if (s.roi == null) {
-                    Text(
-                        "Тапни по индикатору — выберем зону наблюдения",
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(12.dp)
-                            .background(Color.Black.copy(0.55f), RoundedCornerShape(8.dp))
-                            .padding(8.dp),
-                        color = Color.White
-                    )
-                }
+                Text(if (ui.serviceRunning) "⏹ Остановить" else "▶️ Слежение")
             }
-
-            if (!ui.serviceRunning) {
-                Controls(
-                    ui = ui,
-                    actions = actions,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(12.dp)
-                )
-            } else {
-                RunningBar(
-                    ui = ui,
-                    actions = actions,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-            }
+            OutlinedButton(onClick = onOpenSettings) { Text("⚙️ Настройки") }
         }
     }
 }
@@ -287,187 +318,6 @@ private fun RoiOverlay(
     }
 }
 
-@Composable
-private fun RunningBar(
-    ui: UiState,
-    actions: LedActions,
-    modifier: Modifier = Modifier
-) {
-    val s = ui.settings
-    val ctx = LocalContext.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                "Сигнал ${(ui.score * 100).roundToInt()}% • порог ${(s.threshold * 100).roundToInt()}%",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            Button({ LedService.stop(ctx) }) { Text("⏹ Стоп") }
-        }
-        LinearProgressIndicator(
-            progress = { ui.score.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun RunningBar(
-    ui: UiState,
-    actions: LedActions,
-    modifier: Modifier = Modifier
-) {
-    val s = ui.settings
-    val ctx = LocalContext.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Сигнал ${(ui.score * 100).roundToInt()}% • порог ${(s.threshold * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    "🌙 Слежение активно • смен: ${ui.changes}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Button({ LedService.stop(ctx) }) { Text("⏹ Стоп") }
-        }
-        LinearProgressIndicator(
-            progress = { ui.score.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun Controls(
-    ui: UiState,
-    actions: LedActions,
-    modifier: Modifier
-) {
-    val s = ui.settings
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "Сигнал: ${(ui.score * 100).roundToInt()}%   " +
-                    "порог: ${(s.threshold * 100).roundToInt()}%   " +
-                    "яркость: ${ui.meanLuma.roundToInt()}"
-        )
-        LinearProgressIndicator(
-            progress = { ui.score.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Text("Порог срабатывания", style = MaterialTheme.typography.bodySmall)
-        Slider(value = s.threshold, onValueChange = actions.setThreshold, valueRange = 0.02f..0.6f)
-
-        Text("Размер зоны", style = MaterialTheme.typography.bodySmall)
-        Slider(
-            value = s.roi?.r ?: 0.06f,
-            onValueChange = actions.setRadius,
-            valueRange = 0.02f..0.25f
-        )
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(s.sound, { actions.toggleSound() })
-            Text("🔊 звук")
-            Spacer(Modifier.width(16.dp))
-            Switch(s.vibrate, { actions.toggleVibrate() })
-            Text("📳 вибро")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(s.monitoring, { actions.toggleMonitoring() })
-            Text(if (s.monitoring) "👁 слежу" else "⏸ пауза")
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ actions.calibrate(false) }) { Text("Калибр. ⚫") }
-            OutlinedButton({ actions.calibrate(true) }) { Text("Калибр. 🔴") }
-            Button({ actions.testBeep() }) { Text("🔔") }
-        }
-        if (s.calibOff != null || s.calibOn != null) {
-            Text(
-                "off=${s.calibOff?.let { (it * 100).roundToInt() }}%  " +
-                        "on=${s.calibOn?.let { (it * 100).roundToInt() }}%",
-                style = MaterialTheme.typography.bodySmall
-            )
-            TextButton({ actions.resetCalibration() }) { Text("Сбросить калибровку") }
-        }
-
-        Text("Смен состояния: ${ui.changes}", style = MaterialTheme.typography.titleSmall)
-        val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-        ui.log.take(6).forEach {
-            Text(
-                "${fmt.format(Date(it.time))}  ${if (it.on) "🔴 ВКЛ" else "⚫ ВЫКЛ"}  " +
-                        "${(it.score * 100).roundToInt()}%",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
-        // В Controls — новые элементы управления
-        val ctx = LocalContext.current
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ui.serviceRunning) {
-                Button({ LedService.stop(ctx) }) { Text("⏹ Стоп") }
-            } else {
-                // старт строго из видимой Activity — иначе камера будет заблокирована
-                Button({ LedService.start(ctx) }) { Text("▶️ Слежение (фон)") }
-            }
-            OutlinedButton({ requestBatteryExemption(ctx) }) { Text("🔋") }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(s.keepScreenOn, { actions.toggleKeepScreenOn() })
-            Text("☀️ не гасить экран")
-        }
-        Text(
-            if (ui.serviceRunning) "🌙 Работает и с погашенным экраном"
-            else "Сервис остановлен — детекции нет",
-            style = MaterialTheme.typography.bodySmall
-        )
-
-        // Controls — строка диагностики (сразу видно, какая из трёх причин)
-        val diag by Diagnostics.state.collectAsStateWithLifecycle()
-        Text(
-            "кадров ${diag.frames} • skip ${diag.skipped} • rebind ${diag.rebinds} • ${diag.cameraState}",
-            style = MaterialTheme.typography.bodySmall
-        )
-        diag.lastError?.let {
-            Text(
-                "⚠ $it", color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        OutlinedButton({
-            ContextCompat.startForegroundService(
-                ctx,
-                android.content.Intent(ctx, LedService::class.java).setAction(LedService.ACTION_REBIND)
-            )
-        }) { Text("🔄 Перепривязать") }
-
-        Text("Длительность сигнала «ВКЛ»: ${"%.1f".format(s.onDurationMs / 1000f)} с")
-        Slider(
-            value = s.onDurationMs.toFloat(),
-            onValueChange = { actions.setOnDuration(it.roundToInt()) },
-            valueRange = 300f..10_000f,
-            steps = 31
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ actions.testBeep() }) { Text("🔔 Тест ВКЛ") }
-            OutlinedButton({ actions.stopSound() }) { Text("🔇 Стоп") }
-        }
-    }
-}
-
 @Preview(showSystemUi = true)
 @Composable
 private fun LedScreenPreview() {
@@ -491,10 +341,11 @@ private fun LedScreenPreview() {
                 log = listOf(
                     LogItem(time = now, on = true, score = 0.44f),
                     LogItem(time = now - 65_000L, on = false, score = 0.05f),
-                    LogItem(time = now - 68_000L, on = true, score = 0.41f)
-                )
+                    LogItem(time = now - 68_000L, on = true, score = 0.41f),
+                ),
+                serviceRunning = true,
             ),
-            actions = LedActions()
+            actions = LedActions(),
         )
     }
 }
